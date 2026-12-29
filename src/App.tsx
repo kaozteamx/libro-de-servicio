@@ -47,6 +47,9 @@ export default function App() {
     periods: []
   });
 
+  // Edición del título de una carpeta
+  const [titleModal, setTitleModal] = useState<{categoryId: string, folder: PeriodFolder, value: string} | null>(null);
+
   // Modal State
   const [modal, setModal] = useState<ModalState>({
     isOpen: false,
@@ -347,6 +350,41 @@ export default function App() {
     }
   };
 
+  const openTitleModal = (categoryId: string, folder: PeriodFolder) => {
+    setTitleModal({
+      categoryId,
+      folder,
+      value: folder.records.map(r => r.folderDescription).filter(Boolean)[0] || ''
+    });
+  };
+
+  const handleSaveTitle = async () => {
+    if (!titleModal || isSaving) return;
+    const { categoryId, folder, value } = titleModal;
+
+    setIsSaving(true);
+    // El título se guarda en cada registro, así que se actualizan todos los de la carpeta
+    // (no solo los visibles: una búsqueda puede estar ocultando algunos).
+    const update = supabase
+      .from('service_links')
+      .update({ folder_description: value.trim() })
+      .eq('category_id', categoryId);
+    const folio = folder.records[0]?.folio;
+    const { data, error } = await (folio
+      ? update.eq('folio', folio)
+      : update.is('folio', null).eq('period_label', folder.label)
+    ).select('id');
+
+    if (!error && data && data.length > 0) {
+      await fetchLinks();
+      setTitleModal(null);
+    } else {
+      console.error('Error updating folder title', error);
+      alert('No se pudo guardar el título.');
+    }
+    setIsSaving(false);
+  };
+
   const deleteLink = async (linkId: string) => {
     if(!confirm('¿Eliminar este enlace de forma permanente?')) return;
     const { error } = await supabase.from('service_links').delete().eq('id', linkId);
@@ -542,6 +580,20 @@ export default function App() {
                                 }
                                 return null;
                               })()}
+                              {!isReadOnly && (
+                                <button
+                                  className="btn-icon"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    openTitleModal(category.id, folder);
+                                  }}
+                                  style={{ marginLeft: '0.25rem', padding: '4px', display: 'inline-flex', alignItems: 'center', verticalAlign: 'middle' }}
+                                  title="Editar título"
+                                  aria-label="Editar título"
+                                >
+                                  <Pencil size={16} />
+                                </button>
+                              )}
                             </div>
                             {!isReadOnly && (
                               <button 
@@ -774,6 +826,45 @@ export default function App() {
                 </>
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal para editar el título de la carpeta */}
+      {titleModal && (
+        <div className="modal-overlay" onClick={isSaving ? undefined : () => setTitleModal(null)}>
+          <div className="modal-content" onClick={e => e.stopPropagation()}>
+            <div className="modal-header">
+              <div className="modal-title-wrap">
+                <p>{titleModal.folder.records[0]?.folio ? `Folio: ${String(titleModal.folder.records[0].folio).padStart(4, '0')}` : titleModal.folder.label}</p>
+                <h3>Editar título</h3>
+              </div>
+              <button className="btn-icon" onClick={() => setTitleModal(null)} disabled={isSaving}>
+                <X size={24} />
+              </button>
+            </div>
+            <form className="modal-body" onSubmit={e => { e.preventDefault(); handleSaveTitle(); }}>
+              <div className="form-group" style={{ marginBottom: '1.5rem' }}>
+                <label htmlFor="folder-title-input">Título de la Solicitud</label>
+                <input
+                  id="folder-title-input"
+                  type="text"
+                  className="form-control"
+                  value={titleModal.value}
+                  disabled={isSaving}
+                  onChange={e => setTitleModal({ ...titleModal, value: e.target.value })}
+                  autoFocus
+                />
+              </div>
+              <div className="modal-footer">
+                <button type="button" className="btn-block btn-outline" onClick={() => setTitleModal(null)} disabled={isSaving}>
+                  Cancelar
+                </button>
+                <button type="submit" className="btn-block btn-dark" disabled={isSaving}>
+                  {isSaving ? 'Guardando...' : 'Guardar título'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
